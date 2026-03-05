@@ -1,0 +1,151 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Category {
+  id        Int        @id @default(autoincrement())
+  amazonId  String     @unique // Amazon browse node ID
+  name      String
+  parentId  Int? 
+  parent    Category?  @relation("CategoryToCategory", fields: [parentId], references: [id])
+  children  Category[] @relation("CategoryToCategory")
+
+  products        ProductCategory[]
+  primaryProducts Product[]        @relation("PrimaryCategoryProducts")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([parentId])
+}
+
+model Product {
+  id                 Int               @id @default(autoincrement())
+  asin               String            @unique // Amazon ASIN
+  title              String
+  url                String
+  imageUrl           String?
+  brand              String?
+  primaryCategoryId  Int?
+  primaryCategory    Category?         @relation("PrimaryCategoryProducts", fields: [primaryCategoryId], references: [id])
+
+  averageRating      Float?            // cached snapshot from Amazon
+  ratingsCount       Int?              // total ratings count
+  reviewsCount       Int?              // total reviews count
+
+  reviews            Review[]
+  sellers            ProductSeller[]
+  categories         ProductCategory[]
+
+  lastSyncedAt       DateTime?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@index([primaryCategoryId])
+  @@index([lastSyncedAt])
+}
+
+model Seller {
+  id           Int             @id @default(autoincrement())
+  amazonId     String          @unique
+  name         String
+  rating       Float?
+  ratingsCount Int?
+  isAmazon     Boolean?        // true if "Sold by Amazon"
+
+  products     ProductSeller[]
+
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model ProductSeller {
+  id        Int     @id @default(autoincrement())
+  productId Int
+  sellerId  Int
+  isPrimary Boolean @default(false)
+
+  product   Product @relation(fields: [productId], references: [id])
+  seller    Seller  @relation(fields: [sellerId], references: [id])
+
+  createdAt DateTime @default(now())
+
+  @@unique([productId, sellerId])
+  @@index([sellerId])
+}
+
+model ProductCategory {
+  id         Int      @id @default(autoincrement())
+  productId  Int
+  categoryId Int
+
+  product    Product  @relation(fields: [productId], references: [id])
+  category   Category @relation(fields: [categoryId], references: [id])
+
+  @@unique([productId, categoryId])
+  @@index([categoryId])
+}
+
+model ReviewAuthor {
+  id           Int      @id @default(autoincrement())
+  amazonId     String?  @unique
+  name         String
+  profileUrl   String?
+  isVineVoice  Boolean? // Vine / Top reviewer flags can be derived later
+
+  reviews      Review[]
+
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model Review {
+  id              Int           @id @default(autoincrement())
+  amazonId        String        @unique // Amazon review ID
+  productId       Int
+  authorId        Int?
+
+  rating          Int
+  title           String?
+  body            String
+  language        String?       // ISO code, e.g. "en", "de"
+  reviewDate      DateTime
+  verifiedPurchase Boolean?     // true if Amazon marks as verified
+  helpfulCount    Int?          // "X people found this helpful"
+
+  url             String?
+
+  product         Product       @relation(fields: [productId], references: [id])
+  author          ReviewAuthor? @relation(fields: [authorId], references: [id])
+
+  firstSeenAt     DateTime @default(now()) // when we first ingested
+  lastSeenAt      DateTime @default(now()) // when we last saw this review
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([productId])
+  @@index([productId, reviewDate])
+  @@index([productId, rating])
+}
+
+// Optional table to store high-level sync jobs/runs
+model SyncJob {
+  id            Int      @id @default(autoincrement())
+  type          String   // e.g. "CATEGORY_SYNC", "PRODUCT_SYNC"
+  target        String?  // e.g. category URL or ASIN
+  status        String   // e.g. "PENDING", "RUNNING", "SUCCESS", "FAILED"
+  startedAt     DateTime @default(now())
+  finishedAt    DateTime?
+  errorMessage  String?
+
+  @@index([type, startedAt])
+}
